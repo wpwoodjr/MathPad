@@ -101,15 +101,24 @@ window.__t = {
         if (!i) return null;
         const btn = r.querySelector('.variable-solve-btn');
         const nameColor = getComputedStyle(r.querySelector('.variable-name')).color;
-        const probe = document.createElement('span');
-        probe.style.color = 'var(--success-color)'; document.body.appendChild(probe);
-        const green = getComputedStyle(probe).color; probe.remove();
+        const resolve = v => {
+            const probe = document.createElement('span');
+            probe.style.color = 'var(' + v + ')'; document.body.appendChild(probe);
+            const c = getComputedStyle(probe).color; probe.remove(); return c;
+        };
+        const green = resolve('--success-color');
+        // the name's on-screen status color (what the user sees, whichever
+        // status classes the row has)
+        const shown = { [resolve('--error-color')]: 'red', [resolve('--warning-color')]: 'orange',
+                        [resolve('--partial-color')]: 'gray', [green]: 'green' }[nameColor] || 'plain';
         return {
             value: i.value,
             look: !i.classList.contains('variable-value-output') && r.classList.contains('as-input'),
             btn: !!btn && !btn.classList.contains('variable-solve-btn-hidden'),
             green: nameColor === green,
+            shown,
             solved: r.classList.contains('has-solved'),
+
             ending: r.classList.contains('given-ending'),
         };
     },
@@ -464,12 +473,16 @@ const SCENARIOS = [
         await click(p, '#btn-undo');
         await check(p, 'undo: y back to 49, v the given', `${S('y')}.value === '49' && __t.givens() === 'v'`);
         await click(p, '#btn-redo');
-        await check(p, 'redo: the failed solve again, v still the given', `${S('y')}.value !== '49' && __t.givens() === 'v' && ${S('v')}.look`);
-        // v's ⟲ solves for v (7 × 2.43); line 2 still fails, so v stays a given
+        // (the failed solve leaves y blank — it was worked out, not supplied)
+        await check(p, 'redo: the failed solve again, v still the given, y left blank', `${S('y')}.value === '' && __t.givens() === 'v' && ${S('v')}.look`);
+        // y supplied as 5: line 2 (x = sqrt(y)) fails whatever v is. v's ⟲
+        // solves for v (7 × 5); line 2 still fails, so v stays a given
+        await type(p, 'y', '5'); await p.key('Enter');
+        await check(p, 'y = 5: fails, v still the given', `/doesn't balance/.test(__t.status()) && __t.givens() === 'v' && ${S('y')}.value === '5'`);
         await mouseClick(p, btnOf('v'));
-        await check(p, 'v ⟲ with errors left: v re-derived, still the given', `${S('v')}.value !== '17' && ${S('v')}.value !== '' && __t.givens() === 'v' && /doesn't balance/.test(__t.status())`);
+        await check(p, 'v ⟲ with errors left: v re-derived, still the given', `${S('v')}.value === '35' && __t.givens() === 'v' && /doesn't balance/.test(__t.status())`);
         await solve(p);
-        await check(p, 'plain Solve keeps the re-derived v', `${S('v')}.value !== '17' && ${S('v')}.value !== '' && __t.givens() === 'v'`);
+        await check(p, 'plain Solve keeps the re-derived v', `${S('v')}.value === '35' && __t.givens() === 'v'`);
     }],
 
     ['Tab stops: inputs and given outputs, not plain outputs (all outputs when there are no inputs)', async p => {
@@ -563,6 +576,44 @@ const SCENARIOS = [
     // Fields are one-line <textarea>s (Chrome on Android shows its autofill bar
     // for <input>s even with autocomplete="off"): Enter never adds a line, pasted
     // line breaks are flattened, and they're the height an input was (31px).
+    ['Failure colors: blank outputs red; a balance failure traced back to the known values', async p => {
+        await setText(p, '--Variables--\nh: 2\nw->\narea->\n\narea = w*h');
+        await check(p, 'rows', `!!__t.field('area')`);
+        await solve(p);
+        await check(p, 'too many unknowns: blank outputs shown red (no value to output), h orange', `/unknowns/i.test(__t.status()) && ${S('w')}.shown === 'red' && ${S('area')}.shown === 'red' && ${S('h')}.shown === 'orange'`);
+        await type(p, 'w', '3'); await p.key('Enter');
+        // (an input's name is green even without status, so green on screen
+        // can't confirm a balanced status: check the class for that)
+        await check(p, 'solved: area (plain output) not colored; w (given) and h balanced', `${S('area')}.value === '6' && ${S('area')}.shown === 'plain' && ${S('w')}.solved && ${S('h')}.solved`);
+        // area given 17 over-determines h and w (from ratio and d): area is
+        // orange; ratio and d, traced back through h and w, gray (they balanced
+        // in their own equations); the worked-out h, w not colored
+        await setText(p, '--Variables--\nratio = h/w\nd = sqrt(w*w + h*h)\narea = h*w\n\nratio<- 21/9\nh->\nw->\nd<- 6.8\narea->');
+        await check(p, 'rows again', `!!__t.field('area') && ${S('area')}.value === ''`);
+        await type(p, 'area', '17'); await p.key('Enter');
+        await check(p, 'doesn\'t balance: area orange; ratio, d gray; h, w not colored', `/balance/i.test(__t.status()) && ${S('area')}.shown === 'orange' && ${S('ratio')}.shown === 'gray' && ${S('d')}.shown === 'gray' && ${S('h')}.shown === 'plain' && ${S('w')}.shown === 'plain'`);
+        // The same with blank inputs h<- and w<-: worked out, so not colored
+        // (an input's default green, no status), and the trace still goes
+        // through them to ratio and d; the failed solve leaves them blank, so
+        // they don't count as supplied next time — ⟲ on d then solves
+        await setText(p, '--Variables--\nratio = h/w\nd = sqrt(w*w + h*h)\narea = h*w\n\nratio<- 21/9\nh<-\nw<-\nd<- 6.8\narea->');
+        await check(p, 'rows (blank inputs)', `!!__t.field('area') && ${S('h')}.value === ''`);
+        await type(p, 'area', '17'); await p.key('Enter');
+        await check(p, 'blank inputs: area orange; ratio, d gray; h, w left blank, no status', `/balance/i.test(__t.status()) && ${S('h')}.value === '' && ${S('w')}.value === '' && ${S('area')}.shown === 'orange' && ${S('ratio')}.shown === 'gray' && ${S('d')}.shown === 'gray' && ${S('h')}.shown === 'green' && !${S('h')}.solved && ${S('w')}.shown === 'green' && !${S('w')}.solved`);
+        await p.eval(`${btnOf('d')}.click()`);
+        await check(p, '⟲ on d after the failure: solves, area kept', `/^Solved/.test(__t.status()) && ${S('area')}.value === '17' && ${S('h')}.value !== '' && ${S('d')}.value !== '6.8'`);
+        // A value supplied in the failing equation that balanced elsewhere
+        // stays gray (probably fine): Retirement Calculator, solved, then year
+        // one entered — year1 ("one") orange; pv ("value") and yearlyPmtRate
+        // ("rate", filled in by the first solve) gray
+        await openRecord(p, 'Example: Retirement Calculator');
+        await check(p, 'retirement open', `!!__t.field('one')`);
+        await solve(p);
+        await check(p, 'solved', `/^Solved/.test(__t.status())`);
+        await type(p, 'one', '3700'); await p.key('Enter');
+        await check(p, 'year one given: one orange; value, rate gray', `/balance/i.test(__t.status()) && ${S('one')}.shown === 'orange' && ${S('value')}.shown === 'gray' && ${S('rate')}.shown === 'gray'`);
+    }],
+
     ['Panel fields are one-line textareas', async p => {
         await setText(p, '--Variables--\na: 1\nb->\n\nb = a*2');
         await check(p, 'rows', `!!__t.field('b')`);

@@ -532,6 +532,21 @@ function clearVariables(text, clearType = 'input', allTokens, skipLines) {
 }
 
 /**
+ * The input declarations that have no value — the inputs a solve will work
+ * out — as a Map of 1-based line number → variable name.
+ */
+function findBlankInputLines(text, allTokens) {
+    const blank = new Map();
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+        const d = parseMarkedLine(lines[i], getLineTokens(allTokens, i));
+        if (d && d.kind === 'declaration' && d.type === VarType.INPUT
+            && (!d.valueTokens || d.valueTokens.length === 0)) blank.set(i + 1, d.name);
+    }
+    return blank;
+}
+
+/**
  * Find equations and expression outputs in a single pass over all lines.
  * This is the core implementation; findExpressionOutputs() is a thin
  * wrapper for callers that only need outputs.
@@ -1142,7 +1157,7 @@ if (typeof module !== 'undefined' && module.exports) {
         computeLineOffsets, tokenOffset,
         parseMarkedLine, parseVariableLine, parseAllVariables,
         discoverVariables, getInlineEvalFormat, formatVariableValue,
-        buildOutputLine, capturePreSolveValues, clearVariables,
+        buildOutputLine, capturePreSolveValues, clearVariables, findBlankInputLines,
         findExpressionOutputs, findEquationsAndOutputs,
         expandInlineExprs,
         parseConstantsRecord, parseFunctionsRecord, createEvalContext,

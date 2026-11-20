@@ -296,7 +296,7 @@ n: 360 "number of payments (30 years)"
 "Monthly interest rate from annual"
 yint = mint * 12
 yint %->
-mint%<- 0.51%
+mint%<-
 mint*12 %-> 6.12%
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 Category = "Unfiled"; Secret = 0

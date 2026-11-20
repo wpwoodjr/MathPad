@@ -45,7 +45,7 @@ Category = "Finance"; Secret = 0
 Places = 6; StripZeros = 1
 Format = "float"; GroupDigits = 0; DegreesMode = 0
 Status = "Line 4: Equation doesn't balance: pmt = -(pv + fv / (1 + mint)**... (relative diff 0.00018% >= 0.00005%)"; StatusIsError = 1
-VarStatus = "fv:unsolved, n:unsolved, pmt:unsolved, pv:unsolved"
+VarStatus = "fv:unsolved, n:unsolved, pmt:unsolved, pv:unsolved, yint:partial"
 "Solve with 6 decimal places - should fail balance check"
 
 "Payment calculation"

@@ -1670,6 +1670,12 @@ body.sidebar-resizing * {
     border-radius: 0;
 }
 
+/* A plain output named in an error (e.g. left blank: "no value to output"):
+   its underline turns red, as an input's border does */
+.variable-row.has-error .variable-value-input.variable-value-output:not(:focus):not(:hover) {
+    border-bottom-color: var(--error-color);
+}
+
 .variable-value-readonly {
     flex: 1;
     max-width: 140px;

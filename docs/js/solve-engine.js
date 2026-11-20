@@ -577,10 +577,18 @@ function solveEquations(context, declarations, record = {}, equations, bodyDefin
     // matches the old iterative solver's behavior of looping until no further
     // equations could be solved.
     const requiredVars = new Set();
+    // Had a value before the solve (inputs, givens, constants). Not a blank
+    // `<-` input the first pass filled in: it keeps that value into the
+    // verify pass, but it was worked out (solveRecordTwoPass passes the
+    // first pass's worked-out names as context.workedOutBefore, when that
+    // pass failed too).
+    const knownAtStart = new Set();
+    if (!context.workedOut) context.workedOut = new Set();
     for (const eq of equations) {
         if (!eq.allVars) continue;
         for (const v of eq.allVars) {
-            if (!context.hasVariable(v)) requiredVars.add(v);
+            if (!context.hasVariable(v)) { requiredVars.add(v); context.workedOut.add(v); }
+            else if (!(context.workedOutBefore && context.workedOutBefore.has(v))) knownAtStart.add(v);
         }
     }
 
@@ -619,6 +627,9 @@ function solveEquations(context, declarations, record = {}, equations, bodyDefin
             }
         }
     }
+    // A declared input given as an expression (`ratio<- 21/9`) is a value the
+    // user supplied, like a literal: the failure tracing stops there
+    for (const def of bodyDefinitions) knownAtStart.add(def.name);
 
     // Apply a direct-eval computed value for a variable, respecting its limits.
     // Returns true if the value was accepted; false if it failed limit validation
@@ -1320,6 +1331,11 @@ function solveEquations(context, declarations, record = {}, equations, bodyDefin
     //   all balanced → all green (only when at least one equation actually
     //                  balance-checked — guards against half-filled records).
     if (firstFailedEq) {
+        // Every value in this component (an equation group that failed), for
+        // solveRecordTwoPass: a failed solve leaves the inputs it worked out
+        // here blank (solveRecord returns it as failedVars)
+        if (!context.failedVars) context.failedVars = new Set();
+        for (const eq of equations) if (eq.allVars) for (const v of eq.allVars) context.failedVars.add(v);
         // Second pass to collect priorBalanced — must run AFTER the balance
         // loop because definitionDeps is built in document order during it,
         // so expanding an earlier equation's allVars only resolves to
@@ -1341,9 +1357,40 @@ function solveEquations(context, declarations, record = {}, equations, bodyDefin
                 if (variables.has(v)) priorBalanced.add(v);
             }
         }
+        // A balance failure (every value present): a value the solve worked
+        // out (a blank input) isn't one to change — it was calculated — so
+        // only the known values in the equation are colored. With unknowns,
+        // a still-blank input is what's missing and is colored.
+        const balanceFailure = [...firstFailedEq.allVars].every(v => context.hasVariable(v));
         for (const v of expandVars(firstFailedEq.allVars)) {
             if (!variables.has(v)) continue;
+            if (balanceFailure && !knownAtStart.has(v)) continue;
             equationVarStatus.set(v, priorBalanced.has(v) ? 'partial' : 'unsolved');
+        }
+        // An equation that doesn't balance: trace each value the solve worked
+        // out back through the equations that balanced, to the known values
+        // (inputs, givens) they came from — e.g. with ratio = h/w,
+        // d = sqrt(w*w + h*h) and a given area failing area = h*w, ratio and
+        // d are candidates to change too. They're reached through equations
+        // that balanced, so they're gray (partial), like a value in the
+        // failing equation that balanced elsewhere. A heuristic (the solver
+        // doesn't record which equation set a value): it follows every
+        // balanced equation that shares a worked-out value.
+        if (balanceFailure) {
+            const seen = new Set(firstFailedEq.allVars);
+            const queue = [...firstFailedEq.allVars].filter(v => !knownAtStart.has(v));
+            while (queue.length > 0) {
+                const v = queue.pop();
+                for (const eq of balancedEqs) {
+                    if (!eq.allVars.has(v)) continue;
+                    for (const u of eq.allVars) {
+                        if (seen.has(u)) continue;
+                        seen.add(u);
+                        if (!knownAtStart.has(u)) queue.push(u);
+                        else if (variables.has(u) && !equationVarStatus.has(u)) equationVarStatus.set(u, 'partial');
+                    }
+                }
+            }
         }
     } else if (balancedEqs.size > 0) {
         // Only mark vars green when at least one equation actually balanced.
@@ -1919,6 +1966,7 @@ function solveRecord(text, context, record, parserTokens, skipTables = false, tr
 
     // Pass 2: Equation Solving
     const solveResult = solveEquationsByComponent(context, declarations, record, outerEquations, bodyDefinitions);
+    const failedVars = new Set(context.failedVars || []);  // before tables add their own
     errors.push(...solveResult.errors);
 
     // Update preSolveVars with body definitions resolved by solveEquations
@@ -2028,7 +2076,7 @@ function solveRecord(text, context, record, parserTokens, skipTables = false, tr
         return na - nb;
     });
 
-    return { text, solved: solveResult.solved, errors: dedupedErrors, equationVarStatus: solveResult.equationVarStatus, tables, trace };
+    return { text, solved: solveResult.solved, errors: dedupedErrors, equationVarStatus: solveResult.equationVarStatus, tables, trace, failedVars };
 }
 
 /**
@@ -2064,8 +2112,35 @@ function solveRecordTwoPass(text, record, parsedConstants, parsedFunctions, opts
     const tokens2 = new Tokenizer(outText).tokenize();
     const verifyContext = createEvalContext(record, parsedConstants, parsedFunctions, outText, tokens2);
     verifyContext.preSolveValues = context.preSolveValues;
+    // The values pass 1 worked out aren't "known" to the verify pass's failure
+    // coloring (see knownAtStart in solveEquations) — when pass 1 failed too.
+    // If pass 1 balanced, a verify failure comes from rounding the written-back
+    // values (a<- 1.414 written as 1), and those are what to color.
+    if (result.errors && result.errors.length > 0) verifyContext.workedOutBefore = context.workedOut || null;
     const verifyResult = solveRecord(outText, verifyContext, record, tokens2, false, false, includeTableOutputs, keepOutputLines);
     outText = verifyResult.text;
+
+    // A solve that failed leaves the inputs it worked out blank, as they
+    // started: written back, they'd count as supplied values on the next solve
+    // (ratio = h/w with blank h<- w<- and a given area that doesn't fit: ⟲ on
+    // another value would still fail against the pinned h and w). Only inputs
+    // in an equation group that failed in both passes — not one that solved
+    // beside an unrelated error, and not when pass 1 balanced it (then the
+    // verify failure comes from rounding the written-back values, which are
+    // worth seeing).
+    const failed = [...result.failedVars].filter(v => verifyResult.failedVars.has(v));
+    if (failed.length > 0) {
+        const failedSet = new Set(failed);
+        const blank = new Set();
+        for (const [n, name] of findBlankInputLines(text, tokens1)) {  // (givens are outputs: never in it)
+            if (failedSet.has(name)) blank.add(n);
+        }
+        if (blank.size > 0) {
+            // clearVariables 'all' with every other line skipped
+            outText = clearVariables(outText, 'all', new Tokenizer(outText).tokenize(),
+                { has: n => !blank.has(n) }).text;
+        }
+    }
 
     if (traceMode && result.trace && result.trace.length > 0) {
         outText = appendTraceSection(outText, result.trace);

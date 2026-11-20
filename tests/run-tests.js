@@ -87,6 +87,7 @@ function loadModules() {
     global.parseAllVariables = variables.parseAllVariables;
     global.capturePreSolveValues = variables.capturePreSolveValues;
     global.clearVariables = variables.clearVariables;
+    global.findBlankInputLines = variables.findBlankInputLines;
     global.createEvalContext = variables.createEvalContext;
     global.parseConstantsRecord = variables.parseConstantsRecord;
     global.parseFunctionsRecord = variables.parseFunctionsRecord;

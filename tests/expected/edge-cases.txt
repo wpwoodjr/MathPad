@@ -76,7 +76,7 @@ Category = "Unfiled"; Secret = 0
 Places = 3; StripZeros = 1
 Format = "float"; GroupDigits = 0; DegreesMode = 0
 Status = "Line 10: Equation doesn't balance: x = x + 1 (relative diff 41.42% >= 0.05%)"; StatusIsError = 1
-VarStatus = ""
+VarStatus = "y:partial"
 "Table transitive blanking: z derived from bad x should also blank"
 "Equations: x*x = y (solves x = sqrt(y)), x = x + 1 (always fails),"
 "x = z (propagates x to z). For each row iterating y, x is body-"

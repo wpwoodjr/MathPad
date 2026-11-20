@@ -1306,14 +1306,16 @@ class VariablesPanel {
      * @param {Array} errors - Array of error strings like "Line 3: Variable 'x' ..."
      * @param {Map} equationVarStatus - Variable name → 'solved'|'unsolved' (first equation wins)
      * @param {Array<string>} [givens] - The outputs the solve kept as givens
-     *   (default: the output rows with status — complete only for a successful solve)
+     *   (default: none — plain outputs have status too, so it can't be inferred)
      */
     setErrors(errors, equationVarStatus, givens) {
         this._clearHighlights();
-        this.solveGivens = givens ? new Set(givens) : new Set(equationVarStatus ? equationVarStatus.keys() : []);
+        this.solveGivens = new Set(givens || []);
         this.lastSolveFailed = !!(errors && errors.length > 0);
         // Given outputs are colored like inputs (the solve treated them as
-        // inputs); other outputs never have status.
+        // inputs). Other outputs never get green (every solved output would
+        // be green, which is noise); a blank one is red via its "no value to
+        // output" error.
         const givenNames = this.givenOutputNames();
 
         // Apply green/orange highlighting from equationVarStatus. The data
@@ -1322,9 +1324,10 @@ class VariablesPanel {
         // than suppressing it.
         if (equationVarStatus) {
             for (const decl of this.declarations.values()) {
-                if (decl.declaration && decl.declaration.type === VarType.OUTPUT && !givenNames.has(decl.name)) continue;
                 const status = equationVarStatus.get(decl.name);
                 if (!status) continue;
+                if (status === 'solved' && decl.declaration && decl.declaration.type === VarType.OUTPUT
+                    && !givenNames.has(decl.name)) continue;
                 const row = this.container.querySelector(`[data-line-index="${decl.lineIndex}"]`);
                 if (!row) continue;
                 if (status === 'unsolved') {
