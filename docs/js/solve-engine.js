@@ -1331,11 +1331,13 @@ function solveEquations(context, declarations, record = {}, equations, bodyDefin
     //   all balanced → all green (only when at least one equation actually
     //                  balance-checked — guards against half-filled records).
     if (firstFailedEq) {
-        // Every value in this component (an equation group that failed), for
-        // solveRecordTwoPass: a failed solve leaves the inputs it worked out
-        // here blank (solveRecord returns it as failedVars)
+        // The worked-out values implicated in the failure — in the failing
+        // equation, or passed through by the trace below — for
+        // solveRecordTwoPass: a failed solve leaves those inputs blank
+        // (solveRecord returns them as failedVars). Others keep their values.
         if (!context.failedVars) context.failedVars = new Set();
-        for (const eq of equations) if (eq.allVars) for (const v of eq.allVars) context.failedVars.add(v);
+        const implicate = v => { if (!knownAtStart.has(v)) context.failedVars.add(v); };
+        for (const v of firstFailedEq.allVars) implicate(v);
         // Second pass to collect priorBalanced — must run AFTER the balance
         // loop because definitionDeps is built in document order during it,
         // so expanding an earlier equation's allVars only resolves to
@@ -1386,7 +1388,7 @@ function solveEquations(context, declarations, record = {}, equations, bodyDefin
                     for (const u of eq.allVars) {
                         if (seen.has(u)) continue;
                         seen.add(u);
-                        if (!knownAtStart.has(u)) queue.push(u);
+                        if (!knownAtStart.has(u)) { queue.push(u); implicate(u); }
                         else if (variables.has(u) && !equationVarStatus.has(u)) equationVarStatus.set(u, 'partial');
                     }
                 }

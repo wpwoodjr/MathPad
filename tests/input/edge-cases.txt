@@ -393,3 +393,20 @@ w-> 85
 
 cos(w) = sin(x + y**2)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Category = "Unfiled"; Secret = 0
+Places = 4; StripZeros = 1
+"Failed solve: worked-out inputs left blank only when implicated"
+"x (from line 1) fails line 2: x is left blank, a and b traced gray."
+"z = c + 1 shares c but isn't involved: z keeps its value."
+
+x = a + b
+x*c = d
+z = c + 1
+
+a: 1
+b: 2
+c: 4
+d: 13
+x<-
+z<-
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
