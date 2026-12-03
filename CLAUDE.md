@@ -42,6 +42,12 @@ node tests/run-highlighting-tests.js
 # Run after any panel change. -v lists every check.
 node tests/run-panel-tests.js
 
+# Run PWA / service-worker tests (13 checks: the real app served like GitHub Pages —
+# max-age=600 + ETags — deploys on navigate/reload/new tab, 304s, manifest and
+# installability, offline open and an offline solve in the worker). Needs Chromium.
+# Run after any change to docs/sw.js, the manifest, or the files the app loads.
+node tests/run-pwa-tests.js
+
 # Generate expected test output
 node tests/gen-expected.js TESTNAME
 ```
@@ -219,7 +225,11 @@ Typing a value into an output field makes it a **given**: the next solve keeps t
 
 ### PWA (installable, offline)
 - `docs/manifest.json` (standalone, dark `background_color` `#1e1e1e`, `theme_color` `#252526`) with icons in `docs/icons/` — the PalmOS screenshot (`MathPad.png`) on the dark background; `icon-*` at 78% for "any", `icon-maskable-*` at 56% (inside the maskable safe zone), `apple-touch-icon.png`. Rendered with headless Chromium (no image library here): an HTML page with the image centered on `#1e1e1e`, `--screenshot` at `--window-size=N,N --force-device-scale-factor=1`.
-- `docs/sw.js`, registered from `app.js` on http(s) only: **network-first** for same-origin GETs (online always fetches fresh and refreshes the cache — no stale-file mixing, so the dev server's no-store still holds; offline serves the cache, navigations fall back to `./`), precaches the app shell (`SHELL` — add new js/css files there; a missing entry only affects offline use until the file is fetched once), cross-origin (Google sign-in/Drive) passes through. Bump `CACHE` (`mathpad-vN`) only to force-drop old caches; versions don't need it.
+- `docs/sw.js` (from the pwa skill's template; keeps its names `APP_SHELL`/`CACHE_VERSION`/`SLOW_MODE` so the skill's `test-sw.mjs` runs on it), registered from `app.js` on http(s) only with `updateViaCache: 'none'`. Same-origin GETs, including the solve worker and its `importScripts`; cross-origin (Google sign-in/Drive) passes through.
+  - **Network first, past the host's cache**: `fetch(request, { cache: 'no-cache' })` (GitHub Pages sends `max-age=600`, which otherwise held a deploy back up to 10 minutes), and every response goes to the page marked `Cache-Control: no-cache` (`checkEachTime`) so a tab's in-memory copy can't run a new page with an old script on reload. Unchanged files cost a 304.
+  - **Timeout**: a request with a cached copy waits `NETWORK_TIMEOUT` (3 s), then uses the cache; after a timeout, non-page requests come straight from the cache for `SLOW_MODE` (30 s), still refreshed in the background. Offline: the cache at once; navigations without a copy fall back to `./`. Pages are cached without their query string.
+  - **Install**: precaches `APP_SHELL` with `cache: 'reload'` (straight from the server) via `addAll` — a missing file fails the install, so add new js/css files there and bump `CACHE_VERSION` (`mathpad-vN`) when the list changes; changed files don't need a bump.
+  - Tested by `tests/run-pwa-tests.js` (the real app, served like GitHub Pages: deploy on navigate/reload/new tab, 304s, manifest + installability, offline open and an offline solve in the worker). The old plain-`fetch` worker failed its deploy checks (v1 after a deploy; new page + old script on reload).
 - **Page height is `100%`, not `100dvh`** (`.app-container`, and the mobile sidebar drawer's `calc(100% - header)`): in an Android desktop-mode PWA window, the status bar was missing at launch until the window was resized — presumably Chrome sizing `dvh` from the wrong height there. The page never scrolls, so the mobile URL bar never hides and `dvh` gained nothing. A `ResizeObserver` on `#editor-container` (in ui.js, next to the window `resize` handler) also re-runs `restoreDividerHeight` when the editor area's height changes without a window resize.
 - `<meta name="theme-color">` follows the app theme (`applyTheme` in theme.js sets the header's `--bg-secondary`: `#252526` dark / `#eff5e4` light).
 - **No `viewport-fit=cover`** (tried and removed): in a Chrome tab (Chrome 135+) it extends the page under the Android gesture bar, and padding the status bar by `env(safe-area-inset-bottom)` made it too tall (user's call); the installed app ignores it anyway — Chrome paints the navigation-bar strip with the manifest `theme_color` (`#252526`, both themes), and there's no documented edge-to-edge opt-in for standalone PWAs. `html` keeps the app background (never the browser's white).
